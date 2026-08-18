@@ -1870,10 +1870,9 @@ try {
         Assert-Match 'apply\.ps1[^\r\n]*-Theme[^\r\n]*\$id[^\r\n]*-Port 9341' $skill
     }
 
-    Test-Case "Skill keeps pet installation explicit and lifecycle intents distinct" {
+    Test-Case "Skill omits the removed Pet feature and keeps lifecycle intents distinct" {
         $skill = [System.IO.File]::ReadAllText($script:SkillInstructions)
-        Assert-Match '仅当用户明确要求[^\r\n]*Miku Future' $skill
-        Assert-Match 'install-pet' $skill
+        Assert-False ($skill -match 'Miku Future|install-pet|custom-pet|pet-installer')
         Assert-Match '`pause`[^\r\n]*当前会话' $skill
         Assert-Match '`resume`[^\r\n]*同一[^\r\n]*进程' $skill
         Assert-Match '`restore`[^\r\n]*关闭常驻' $skill
@@ -1881,7 +1880,6 @@ try {
         Assert-Match '明确允许关闭' $skill
         Assert-Match '不要关闭 Codex' $skill
     }
-
     Test-Case "Windows Skill installer forwards only to the packaged Windows payload" {
         Assert-True (Test-Path -LiteralPath $script:SkillInstallPs1 -PathType Leaf)
         $source = [System.IO.File]::ReadAllText($script:SkillInstallPs1)

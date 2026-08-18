@@ -359,47 +359,11 @@ test("cancelling customize is a clean no-op", async () => {
   assert.deepEqual(fx.calls.registerEphemeral, []);
 });
 
-test("rejects unknown commands and missing options", async () => {
+test("rejects unknown commands, removed host selection, and missing options", async () => {
   await assert.rejects(() => runCli(["create", "--image", "/tmp/a.png"], deps()), /--name/);
+  await assert.rejects(() => runCli(["list", "--app", "codex"], deps()), /无法识别的参数：--app/);
+  await assert.rejects(() => runCli(["apply", "--app", "workbuddy"], deps()), /无法识别的参数：--app/);
   await assert.rejects(() => runCli(["launch"], deps()), /未知命令/);
-});
-
-test("--app 闸门：未知产品拒绝，WorkBuddy 拒常驻但放行只读命令", async () => {
-  await assert.rejects(() => runCli(["list", "--app", "cursor"], deps()), /--app 只能是 codex 或 workbuddy/);
-  // 常驻开关走 renderer 回调控制服务，WorkBuddy 的 file:// renderer 发的是 Origin: null，
-  // 放行等于掏空 CSRF 校验，所以两个方向的 set-persistence 都必须明确报错而不是悄悄降级
-  for (const flag of ["true", "false"]) {
-    await assert.rejects(
-      () => runCli(["set-persistence", flag, "--app", "workbuddy"], deps()),
-      /WorkBuddy 这一版只支持一次性皮肤（apply \/ enable-skin \/ restore），暂不支持常驻/,
-    );
-  }
-  // 只读命令不碰宿主进程，--app workbuddy 必须照常工作
-  assert.deepEqual(await runCli(["list", "--app", "workbuddy"], deps()), [
-    { id: "miku-488137", name: "Miku", path: "/bundle/themes/miku-488137" },
-  ]);
-});
-
-test("HEIGE_SKIN_APP 环境变量是 --app 的回退，命令行显式值优先", async () => {
-  const saved = process.env.HEIGE_SKIN_APP;
-  try {
-    process.env.HEIGE_SKIN_APP = "workbuddy";
-    await assert.rejects(
-      () => runCli(["set-persistence", "false"], deps()),
-      /暂不支持常驻/,
-    );
-    // 显式 --app codex 盖过环境变量，Codex 的常驻路径不受影响
-    const fx = lifecycleDeps();
-    assert.deepEqual(await runCli(["set-persistence", "false", "--app", "codex"], fx.deps), {
-      persistenceEnabled: false,
-      revision: 6,
-    });
-    process.env.HEIGE_SKIN_APP = "cursor";
-    await assert.rejects(() => runCli(["list"], deps()), /--app 只能是/);
-  } finally {
-    if (saved === undefined) delete process.env.HEIGE_SKIN_APP;
-    else process.env.HEIGE_SKIN_APP = saved;
-  }
 });
 
 test("running through a bin symlink still executes instead of silently no-op", async () => {
@@ -3220,18 +3184,4 @@ test("disabled background publishes unregister promptly and a wrong revision pub
   }), /revision/i);
   assert.equal(published.length, 1);
   assert.equal(stoppedAfterMismatch, true);
-});
-
-test("install-pet CLI routing remains intact", async () => {
-  const calls = [];
-  const result = await runCli(["install-pet", "--source", "/tmp/pet-source"], deps({
-    nodeVersion: "v22.14.0",
-    home: "/Users/tester",
-    installPet: async (input) => {
-      calls.push(input);
-      return { installed: true };
-    },
-  }));
-  assert.deepEqual(result, { installed: true });
-  assert.deepEqual(calls, [{ sourceRoot: "/tmp/pet-source", home: "/Users/tester" }]);
 });

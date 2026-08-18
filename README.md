@@ -18,14 +18,6 @@
 
 </div>
 
-> ## 🆕 重大升级：现已支持国产 AI 编程工具 WorkBuddy
->
-> 同一套引擎，现在也能给腾讯 CodeBuddy 桌面端（WorkBuddy）换肤。一次性皮肤、即点即换、一键还原原生界面，用法见 [WorkBuddy 章节](#workbuddy腾讯-codebuddy-桌面端)。
-
-![真机截图：WorkBuddy 换上 Miku 488137 主题](docs/images/workbuddy-miku-live.webp)
-
-*真机截图：WorkBuddy 5.3.11 换上 Miku 488137 主题，顶部中间同样是「主题」入口，主题中心即点即换。*
-
 ![真机截图：Miku 主题与顶部主题切换入口](docs/images/theme-switcher-live.webp)
 
 *真机截图：Miku 488137 高精度主题，顶部中间的「主题」入口直接打开主题中心。*
@@ -57,20 +49,6 @@ Windows 11 版本现已发布：[查看最新 Release](https://github.com/HeiGeA
 
 > Microsoft Store/MSIX 客户端仍需真机验证；若其阻止本机调试端口，自动接管无法完成。
 
-## WorkBuddy（腾讯 CodeBuddy 桌面端）
-
-同一套引擎也能给 WorkBuddy 换肤，走本机回环 CDP（`127.0.0.1:9342`，与 Codex 的 9341 互不干扰），同样不修改 `app.asar`：
-
-```bash
-"<仓库路径>/scripts/workbuddy-apply.command" --restart
-```
-
-应用后 WorkBuddy 顶部出现 🎨 主题中心，内置主题即点即换；还原运行 `scripts/workbuddy-restore.command`。三点实话：
-
-- WorkBuddy 侧只做一次性皮肤，不支持常驻。它的 renderer 是本地 `file://` 页面，回调控制服务时带的来源是 `Origin: null`，放行会削弱控制服务的来源校验，所以这版直接不开控制通道。重启 WorkBuddy 后皮肤消失属预期，重跑一次 apply 即可。
-- 需要本机 Node.js 22 或更新版本（WorkBuddy 自身不带可执行的 Node）。
-- macOS 在 WorkBuddy 5.3.11 真机验证；Windows 侧只写了结构，未在真机验证。
-
 ## 快速开始（macOS）
 
 需要已装好的 Codex Desktop。下载本仓库后双击安装：
@@ -97,7 +75,7 @@ Windows 用 `scripts\windows\install.bat` 安装；日常入口是 `scripts/wind
 
 ## 内置 12 套主题
 
-高精度定制的 `Miku 488137` 打底，原神、鸣潮、火影忍者、恋与深空各两款轻量主题，再加入「龙珠 · 筋斗云」「龙珠 · 超级赛亚人」和彩蛋预设「大佬 · 点烟」。预设主题会同步切换 Codex 自身的浅色或深色外观。安装包里还带可选的 `Miku Future` 动画桌面宠物，装不装由你，不覆盖 Codex 内置宠物。
+高精度定制的 `Miku 488137` 打底，原神、鸣潮、火影忍者、恋与深空各两款轻量主题，再加入「龙珠 · 筋斗云」「龙珠 · 超级赛亚人」和彩蛋预设「大佬 · 点烟」。预设主题会同步切换 Codex 自身的浅色或深色外观。
 
 这些概念图展示「一张图就是一个皮肤方向」的设计效果，内置的 10 款轻量预设使用无文字干净壁纸版本：
 

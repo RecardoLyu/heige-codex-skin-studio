@@ -32,7 +32,7 @@ async function sourceFixture(t) {
     type: "module",
     bin: { "heige-codex-skin": "src/cli.mjs" },
   })}\n`);
-  for (const directory of ["src", "themes", "scripts", "custom-pet"]) {
+  for (const directory of ["src", "themes", "scripts"]) {
     await mkdir(join(sourceRoot, directory), { recursive: true });
     await writeFile(join(sourceRoot, directory, `${directory}.txt`), `${directory}-v1\n`);
   }
@@ -165,12 +165,16 @@ test("SIGKILL before commit restores a strictly attributed legacy tree", async (
   const fixture = await sourceFixture(t);
   const home = join(fixture.root, "home");
   await mkdir(fixture.targetRoot, { recursive: true });
-  for (const entry of ["package.json", "src", "themes", "scripts", "custom-pet"]) {
+  for (const entry of ["package.json", "src", "themes", "scripts"]) {
     await cp(join(fixture.sourceRoot, entry), join(fixture.targetRoot, entry), {
       recursive: entry !== "package.json",
       preserveTimestamps: true,
     });
   }
+  await mkdir(join(fixture.targetRoot, "custom-pet"), { mode: 0o755 });
+  await writeFile(join(fixture.targetRoot, "custom-pet", "legacy-pet.txt"), "legacy bundled pet\n", {
+    mode: 0o644,
+  });
   await writeFile(
     join(fixture.targetRoot, "INSTALLED_COMMIT"),
     "79b03dccf246134ff3b28e9d9afc7751fee8812b\n",

@@ -44,7 +44,7 @@ test("release:check runs provenance and the full suite without recursion", async
   const command = packageJson.scripts?.["release:check"];
   assert.equal(typeof command, "string");
   assert.match(command, /check-asset-provenance\.mjs --release/);
-  assert.match(command, /(?:^|&&\s*)node --test(?:\s|$)/);
+  assert.match(command, /(?:^|&&\s*)node scripts\/test\.mjs(?:\s|$)/);
   assert.doesNotMatch(command, /npm run release:check/);
 });
 
@@ -87,7 +87,7 @@ test("public Release accepts the project owner's explicit distribution decision"
       encoding: "utf8",
     },
   );
-  assert.match(stdout, /public release provenance accepted: 40 visual assets/i);
+  assert.match(stdout, /public release provenance accepted: 38 visual assets/i);
 });
 
 test("notice does not pretend a disclaimer grants redistribution rights", async () => {

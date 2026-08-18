@@ -16,14 +16,6 @@ One image becomes one theme. After install, switching skins is a single click in
 
 </div>
 
-> ## 🆕 Major update: WorkBuddy (Tencent CodeBuddy Desktop) is now supported
->
-> The same engine now skins WorkBuddy, a popular AI coding tool made in China. Session-only skins, instant switching, one-click restore to the native UI. See the [WorkBuddy section](#workbuddy-tencent-codebuddy-desktop).
-
-![Live screenshot: WorkBuddy wearing the Miku 488137 theme](docs/images/workbuddy-miku-live.webp)
-
-*Live screenshot: WorkBuddy 5.3.11 wearing the Miku 488137 theme. The same top-center menu opens the theme center.*
-
 ![Live screenshot: Miku theme with the top theme menu](docs/images/theme-switcher-live.webp)
 
 *Live screenshot: the Miku 488137 preset. The top-center menu opens the theme center.*
@@ -40,7 +32,6 @@ A local skin switcher for OpenAI Codex Desktop. It injects themes at runtime thr
 - **One image, one theme**: any PNG, JPG, JPEG, or WebP becomes a full skin (palette + backdrop).
 - **AI-generated themes**: hand `output/heige-codex-skin-studio.skill` to Codex and say "generate a cyberpunk hero image, then turn it into a skin". No extra API key needed.
 - **12 built-in presets**: the high-detail `Miku 488137`, two lightweight themes each for Genshin Impact, Wuthering Waves, Naruto, and Love and Deepspace, two new Dragon Ball themes, plus one easter-egg preset.
-- **Optional pet**: the package ships an independent `Miku Future` animated desktop pet. Installing it is your call.
 - **User-controlled persistence**: the top-menu switch is the only supported way to enable next-launch persistence. Turning it off keeps the current session skinned and restores the native UI on the next launch.
 - **Readability by default**: final and in-progress assistant responses use one consistent 90% theme-aware surface with balanced inset spacing. The Theme Center switch can turn it off, and the implementation avoids live blur, shadows, observers, scroll listeners, and background requests.
 
@@ -63,10 +54,6 @@ Applying a skin quits Codex normally and relaunches it with a local debug port, 
 3. Give the `.skill` package to Codex and let it generate the artwork and build the theme end to end.
 
 Ready-to-copy image prompts live in the [theme prompt gallery](docs/theme-prompts.md) (Chinese). Share your results in the [showcase discussions](https://github.com/HeiGeAi/heige-codex-skin-studio/discussions).
-
-## WorkBuddy (Tencent CodeBuddy Desktop)
-
-The same engine reskins WorkBuddy through loopback CDP on `127.0.0.1:9342` (separate from Codex's 9341). Run `scripts/workbuddy-apply.command` (add `--restart` to relaunch into debug mode), switch themes in the injected 🎨 theme center, and run `scripts/workbuddy-restore.command` to return to the native UI. WorkBuddy support is session-only by design: its `file://` renderer would send `Origin: null` to the local control server, so persistence stays disabled instead of weakening the CSRF origin check. Requires system Node.js 22+. Verified live on macOS (WorkBuddy 5.3.11); the Windows path is implemented but pending live-machine validation.
 
 ## Honest notes
 

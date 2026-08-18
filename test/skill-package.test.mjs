@@ -228,8 +228,17 @@ test("archive is a strict runtime allowlist with fixed metadata", async (t) => {
     "heige-codex-skin-studio/payload/package.json",
   ]) assert.ok(names.includes(required), required);
   assert.equal(
-    names.some((name) => /\.before-|reports\/|package-skill|check-asset-provenance|sync-llms|update-release-hash|\.git\/|node_modules\/|test\//.test(name)),
+    names.some((name) => /\.before-|reports\/|package-skill|check-asset-provenance|sync-llms|(?:^|\/)test\.mjs|update-release-hash|\.git\/|node_modules\/|test\//.test(name)),
     false,
+  );
+  assert.equal(
+    names.some((name) => /(?:custom-pet|pet-installer|install-pet\.command)/.test(name)),
+    false,
+    "archive must not contain the removed Pet feature",
+  );  assert.equal(
+    names.some((name) => /(?:workbuddy|skin-css-workbuddy|payload\/src\/products\.mjs)/i.test(name)),
+    false,
+    "archive must not contain removed multi-host support",
   );
   const executableArchiveEntry = (name) => /\.(?:command|zsh)$/.test(name);
   for (const entry of entries) {
