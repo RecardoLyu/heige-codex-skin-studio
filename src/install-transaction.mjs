@@ -31,6 +31,8 @@ const SOURCE_ENTRIES = Object.freeze([
   { name: "src", type: "directory" },
   { name: "themes", type: "directory" },
   { name: "scripts", type: "directory" },
+]);
+const LEGACY_OPTIONAL_TREE_ENTRIES = Object.freeze([
   { name: "custom-pet", type: "directory" },
 ]);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -227,6 +229,30 @@ function sameCanonicalPath(left, right) {
   return left === right;
 }
 
+function sameSortedNames(actual, expected) {
+  return actual.length === expected.length
+    && actual.every((name, index) => name === expected[index]);
+}
+
+async function assertKnownTreeTopLevel(root, topLevel, fixedNames, label) {
+  const current = [...SOURCE_ENTRIES.map((entry) => entry.name), ...fixedNames].sort();
+  if (sameSortedNames(topLevel, current)) return;
+  const legacy = [
+    ...SOURCE_ENTRIES.map((entry) => entry.name),
+    ...LEGACY_OPTIONAL_TREE_ENTRIES.map((entry) => entry.name),
+    ...fixedNames,
+  ].sort();
+  if (!sameSortedNames(topLevel, legacy)) {
+    throw new Error(`${label} contains unexpected top-level content`);
+  }
+  for (const entry of LEGACY_OPTIONAL_TREE_ENTRIES) {
+    const info = await lstat(join(root, entry.name));
+    if (info.isSymbolicLink() || (entry.type === "directory" ? !info.isDirectory() : !info.isFile())) {
+      throw new Error(`${label} legacy entry has the wrong type: ${entry.name}`);
+    }
+  }
+}
+
 function modeMatches(info, expected) {
   return process.platform === "win32" || (info.mode & 0o777) === expected;
 }
@@ -333,13 +359,7 @@ async function validateOwnedTree(root, expectedManifestSha256 = null) {
   if (!sameCanonicalPath(await realpath(root), root)) throw new Error("existing target is not canonical");
   const marker = await readOwnedInstallMarker(root);
   const topLevel = (await readdir(root)).sort();
-  const expectedTopLevel = [...SOURCE_ENTRIES.map((entry) => entry.name), INSTALL_MARKER_NAME].sort();
-  if (
-    topLevel.length !== expectedTopLevel.length ||
-    !topLevel.every((name, index) => name === expectedTopLevel[index])
-  ) {
-    throw new Error("owned tree contains unexpected top-level content");
-  }
+  await assertKnownTreeTopLevel(root, topLevel, [INSTALL_MARKER_NAME], "owned tree");
   const entries = [];
   const budget = treeBudget("owned tree");
   await scanOwnedDirectory(root, "", entries, budget);
@@ -367,13 +387,7 @@ async function healDriftedOwnedTreeIfSafe(targetRoot, testMode) {
   }
   await readOwnedInstallMarker(targetRoot);
   const topLevel = (await readdir(targetRoot)).sort();
-  const expectedTopLevel = [...SOURCE_ENTRIES.map((entry) => entry.name), INSTALL_MARKER_NAME].sort();
-  if (
-    topLevel.length !== expectedTopLevel.length ||
-    !topLevel.every((name, index) => name === expectedTopLevel[index])
-  ) {
-    throw new Error("owned tree contains unexpected top-level content");
-  }
+  await assertKnownTreeTopLevel(targetRoot, topLevel, [INSTALL_MARKER_NAME], "owned tree");
   await rm(targetRoot, { recursive: true, force: false });
   await syncDirectory(dirname(targetRoot));
 }
@@ -410,16 +424,12 @@ async function validateLegacyTree(root, {
   }
   const topLevel = (await readdir(root)).sort();
   const hasCommit = topLevel.includes("INSTALLED_COMMIT");
-  const expectedTopLevel = [
-    ...SOURCE_ENTRIES.map((entry) => entry.name),
-    ...(hasCommit ? ["INSTALLED_COMMIT"] : []),
-  ].sort();
-  if (
-    topLevel.length !== expectedTopLevel.length ||
-    !topLevel.every((name, index) => name === expectedTopLevel[index])
-  ) {
-    throw new Error("legacy target contains unexpected top-level content");
-  }
+  await assertKnownTreeTopLevel(
+    root,
+    topLevel,
+    hasCommit ? ["INSTALLED_COMMIT"] : [],
+    "legacy target",
+  );
 
   let commit = null;
   if (hasCommit) {

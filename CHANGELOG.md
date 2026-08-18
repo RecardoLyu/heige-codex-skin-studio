@@ -1,5 +1,23 @@
 # 更新日志
 
+## 6.0.0 - 2026-08-18
+
+### 变更
+
+- 项目重新聚焦 OpenAI Codex Desktop，运行时、脚本、Skill 和当前文档不再支持 WorkBuddy／腾讯 CodeBuddy 或其他宿主应用。
+- 删除 `--app` 多产品选择、WorkBuddy 专用 CSS、renderer 分类器、启动脚本和状态分派；Codex 继续使用固定的回环 CDP 端口 9341 和严格的 `app://-` renderer 身份校验。
+- 删除随包附带的 Miku Future Pet、`install-pet` 命令和 Pet 安装器。升级不会主动卸载用户已经安装到 Codex 的 Pet，也不会修改用户当前宠物选择。
+- 新增单一 `CODEX_PROFILE`，集中维护 Codex 的端口、签名身份、应用路径和状态目录；现有 Codex 安装目录、状态目录、用户主题和状态 schema 保持兼容。
+
+### 兼容性
+
+- v5.5.2 是最后一个包含 WorkBuddy 支持和 Pet 分发能力的历史版本；v6.0.0 不读取、不迁移、也不删除历史 WorkBuddy 状态目录。
+- 继续支持 Codex Desktop 的 macOS 与 Windows 换肤、内置主题、自定义图片主题、主题中心、阅读增强、随机主题、常驻、暂停和恢复。
+
+### 测试
+
+- 增加 Codex profile 与跨平台路径确定性测试，macOS/Windows 路径断言不再依赖执行测试的宿主平台。
+
 ## 5.5.2 - 2026-08-11
 
 ### 修复

@@ -32,7 +32,7 @@ test("exposes the approved product identity and studio paths", async () => {
   assert.equal(DEFAULT_CDP_PORT, 9341);
   assert.equal(EXPECTED_BUNDLE_ID, "com.openai.codex");
   assert.equal(EXPECTED_TEAM_ID, "2DC432GLL2");
-  assert.deepEqual(resolveStudioPaths({ home: "/Users/example" }), {
+  assert.deepEqual(resolveStudioPaths({ home: "/Users/example", platform: "darwin", env: {} }), {
     installRoot: "/Users/example/.codex/heige-codex-skin-studio",
     stateRoot: "/Users/example/Library/Application Support/HeiGeCodexSkinStudio",
     statePath: "/Users/example/Library/Application Support/HeiGeCodexSkinStudio/state.json",

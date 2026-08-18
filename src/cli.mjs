@@ -67,7 +67,6 @@ import {
   updateLegacyMigrationCoordinator,
 } from "./legacy-migration-coordinator.mjs";
 import { acquireOperationLock, withOperationLock } from "./operation-lock.mjs";
-import { installPet } from "./pet-installer.mjs";
 import {
   createCachedUpdateChecker,
   readCurrentPackageVersion,
@@ -92,7 +91,6 @@ import {
   removeUserTheme as removeUserThemeFromStore,
   resolveAndLoadTheme,
 } from "./theme-store.mjs";
-import { DEFAULT_PRODUCT_ID, isProductId, PRODUCT_IDS, productProfile } from "./products.mjs";
 import {
   classifyWindowsPreflightSnapshot,
   queryWindowsRuntimeSnapshot,
@@ -108,19 +106,16 @@ const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const BOOLEAN_FLAGS = new Set(["background", "ephemeral", "once", "prefer-stored", "restart"]);
 const COMMAND_OPTIONS = new Map([
   ["help", new Set()],
-  // list / create 只碰主题目录不碰宿主进程，但用户主题目录按产品隔离，
-  // 所以同样收 --app（HEIGE_SKIN_APP 环境变量本来就对所有命令生效，白名单不该更窄）
-  ["list", new Set(["app"])],
-  ["create", new Set(["image", "name", "app"])],
-  ["customize", new Set(["image", "name", "port", "app"])],
-  ["apply", new Set(["port", "prefer-stored", "restart", "theme", "app"])],
-  ["enable-skin", new Set(["port", "theme", "app"])],
-  ["set-persistence", new Set(["port", "revision", "app"])],
-  ["pause", new Set(["port", "app"])],
-  ["resume", new Set(["port", "app"])],
-  ["restore", new Set(["port", "app"])],
+  ["list", new Set()],
+  ["create", new Set(["image", "name"])],
+  ["customize", new Set(["image", "name", "port"])],
+  ["apply", new Set(["port", "prefer-stored", "restart", "theme"])],
+  ["enable-skin", new Set(["port", "theme"])],
+  ["set-persistence", new Set(["port", "revision"])],
+  ["pause", new Set(["port"])],
+  ["resume", new Set(["port"])],
+  ["restore", new Set(["port"])],
   ["controller", new Set([
-    "app",
     "background",
     "ephemeral",
     "once",
@@ -129,9 +124,8 @@ const COMMAND_OPTIONS = new Map([
     "state-directory",
     "task-name",
   ])],
-  ["status", new Set(["port", "app"])],
-  ["doctor", new Set(["port", "app"])],
-  ["install-pet", new Set(["source"])],
+  ["status", new Set(["port"])],
+  ["doctor", new Set(["port"])],
 ]);
 const WINDOWS_PRODUCTION_TASK = "HeiGe Codex Skin Studio Controller";
 const WINDOWS_TEST_TASK = /^HeiGe Codex Skin Studio Test [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -215,10 +209,8 @@ function pathsAtStateRoot(base, stateRoot) {
   };
 }
 
-function controllerPaths({ platform, stateDirectory, taskName, product = undefined }) {
-  // 常驻/临时 controller 的状态根必须跟着产品走，否则 WorkBuddy 的 controller
-  // 会去抢 Codex 的单例锁，表现成「已在运行」直接空转返回，皮肤一行都不注入
-  const base = resolveStudioPaths({ platform, product });
+function controllerPaths({ platform, stateDirectory, taskName }) {
+  const base = resolveStudioPaths({ platform });
   if (stateDirectory === undefined) {
     if (platform === "win32" && typeof taskName === "string" && WINDOWS_TEST_TASK.test(taskName)) {
       throw new Error("Windows 隔离测试任务必须提供 --state-directory");
@@ -269,17 +261,8 @@ function windowsCliTestContext(platform, env = process.env) {
   return Object.freeze({ paths, taskName });
 }
 
-function productFrom(value, env = process.env) {
-  const selected = value ?? env.HEIGE_SKIN_APP;
-  if (selected === undefined || selected === null || selected === "") return "codex";
-  if (!isProductId(selected)) {
-    throw new Error(`--app 只能是 ${PRODUCT_IDS.join(" 或 ")}`);
-  }
-  return selected;
-}
-
-function portFrom(value, defaultPort = DEFAULT_CDP_PORT) {
-  const port = value === undefined ? defaultPort : Number(value);
+function portFrom(value) {
+  const port = value === undefined ? DEFAULT_CDP_PORT : Number(value);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
     throw new Error("--port 必须是 1024 到 65535 的整数");
   }
@@ -574,10 +557,8 @@ export async function productionPreflight({
   port,
   requirePort = true,
   platform = process.platform,
-  product = undefined,
   dependencies = {},
 } = {}) {
-  const profile = productProfile(product);
   if (platform === "win32") {
     const queryWindowsRuntime = dependencies.queryWindowsRuntime ?? ((input) =>
       queryWindowsRuntimeSnapshot({
@@ -593,32 +574,21 @@ export async function productionPreflight({
   const listMacProcesses = dependencies.listMacProcesses ?? listCodexProcesses;
   const validateMacPortOwner = dependencies.validateMacPortOwner ?? validatePortOwner;
   const assertMacPortFree = dependencies.assertMacPortFree ?? assertMacPortIsFree;
-  const app = await resolveMacApp({ platform, product: profile.id });
-  const processes = await listMacProcesses({ app, product: profile.id });
-  // Codex 的调试端口写在命令行里，直接按参数筛；WorkBuddy 走环境变量看不到，
-  // 只能反过来问「谁在监听这个端口」，逐个候选做端口归属校验。
-  const ownsPort = async (entry) => validateMacPortOwner(port, publicProcess(entry), { platform });
-  let candidates;
-  if (!requirePort) {
-    candidates = processes;
-  } else if (profile.cdpPortVisibleInArgs) {
-    candidates = processes.filter((entry) => entry.cdpPort === port);
-  } else {
-    candidates = [];
-    for (const entry of processes) {
-      if (await ownsPort(entry)) candidates.push(entry);
-    }
-  }
+  const app = await resolveMacApp({ platform });
+  const processes = await listMacProcesses({ app });
+  const candidates = requirePort
+    ? processes.filter((entry) => entry.cdpPort === port)
+    : processes;
   if ((requirePort && candidates.length !== 1) || (!requirePort && candidates.length > 1)) {
     const error = new Error(requirePort
-      ? `端口不属于目标 ${profile.label}：${port}`
-      : `无法唯一识别当前 ${profile.label} 进程`);
+      ? `端口不属于目标 Codex：${port}`
+      : "无法唯一识别当前 Codex 进程");
     error.code = requirePort ? "CDP_NOT_OWNED" : "CODEX_PROCESS_AMBIGUOUS";
     throw error;
   }
   const processIdentity = candidates.length === 0 ? null : publicProcess(candidates[0]);
   if (requirePort && !(await validateMacPortOwner(port, processIdentity, { platform }))) {
-    const error = new Error(`端口不属于目标 ${profile.label}：${port}`);
+    const error = new Error(`端口不属于目标 Codex：${port}`);
     error.code = "CDP_NOT_OWNED";
     throw error;
   }
@@ -1488,39 +1458,24 @@ export async function productionController({
   const probeWindows = platform === "win32"
     ? createWindowsRuntimeProbe({ port, queryWindowsRuntime })
     : null;
-  const profile = productProfile(deps.product);
-  // 端口在命令行里可见就按参数筛；WorkBuddy 走环境变量看不到，只能问 lsof「谁在监听」
-  const ownsCdpPort = async (entry) => (
-    profile.cdpPortVisibleInArgs
-      ? entry.cdpPort === port
-      : entry.cdpPort === null && await validatePortOwner(port, publicProcess(entry), { platform })
-  );
   let lastKnownCdpPid = null;
   const probe = async () => {
     if (platform === "win32") return probeWindows();
-    const app = await resolveCodexApp({ platform, product: profile.id });
+    const app = await resolveCodexApp({ platform });
     // 快速路径：上次确认的 pid 仍指向同一 CDP 进程时，用单行 ps 代替全表扫描。
     // lstart+命令行双重校验由 parseCodexProcessTable 完成，身份漂移则落回全表。
     if (lastKnownCdpPid !== null) {
       try {
         const { stdout } = await execFile("/bin/ps", ["-p", String(lastKnownCdpPid), "-o", "pid=,lstart=,command="]);
-        const rows = parseCodexProcessTable(stdout, app, { product: profile.id })
-          .filter((entry) => entry.pid === lastKnownCdpPid);
-        const hit = [];
-        for (const entry of rows) {
-          if (await ownsCdpPort(entry)) hit.push(entry);
-        }
+        const hit = parseCodexProcessTable(stdout, app)
+          .filter((entry) => entry.pid === lastKnownCdpPid && entry.cdpPort === port);
         if (hit.length === 1) return publicProcess(hit[0]);
       } catch {}
       lastKnownCdpPid = null;
     }
-    const processes = await listCodexProcesses({ app, product: profile.id });
-    const candidates = [];
-    for (const entry of processes) {
-      if (await ownsCdpPort(entry)) candidates.push(entry);
-    }
+    const candidates = (await listCodexProcesses({ app })).filter((entry) => entry.cdpPort === port);
     if (candidates.length === 0) return null;
-    if (candidates.length !== 1) throw new Error(`${profile.label} 进程身份不唯一`);
+    if (candidates.length !== 1) throw new Error("Codex 进程身份不唯一");
     lastKnownCdpPid = candidates[0].pid;
     return publicProcess(candidates[0]);
   };
@@ -1532,19 +1487,11 @@ export async function productionController({
   });
   // 用户正常启动的 Codex 不带任何 CDP 端口，这正是常驻要接管的那一个。
   const probeNative = async () => {
-    const app = await resolveCodexApp({ platform, product: profile.id });
-    const processes = await listCodexProcesses({ app, product: profile.id });
-    const candidates = [];
-    for (const entry of processes) {
-      // 「原生」= 完全没开调试端口的实例。命令行看得见端口就直接判 null；
-      // 看不见的（WorkBuddy）只能用「不监听我们这个端口」近似，别退化成「端口不等于 port」
-      const native = profile.cdpPortVisibleInArgs
-        ? entry.cdpPort === null
-        : !(await validatePortOwner(port, publicProcess(entry), { platform }));
-      if (native) candidates.push(entry);
-    }
+    const app = await resolveCodexApp({ platform });
+    const candidates = (await listCodexProcesses({ app }))
+      .filter((entry) => entry.cdpPort === null);
     if (candidates.length === 0) return null;
-    if (candidates.length !== 1) throw new Error(`${profile.label} 原生进程身份不唯一`);
+    if (candidates.length !== 1) throw new Error("Codex 原生进程身份不唯一");
     return publicProcess(candidates[0]);
   };
   if (preflight?.process !== undefined && preflight.process !== null) {
@@ -1567,7 +1514,6 @@ export async function productionController({
   });
   return createSkinController({
     backgroundProcess: background,
-    supportsControlChannel: profile.supportsControlChannel,
     allowInternalPersistenceEnable:
       migrationAuthorization !== null || installAuthorization !== null,
     currentVersion,
@@ -1981,20 +1927,12 @@ async function productionRegisterEphemeral({ deps, paths, port, preflight, theme
     process: preflight.process,
     keepUntilProcessExit: true,
   });
-  // 注入实际由这个子进程完成，产品必须跟着传下去，否则子进程按 Codex 认窗口、认路径。
-  // Codex 走默认值不加参数：它的 ephemeral 命令行是被真机验收当身份指纹核对的，一字不能动。
-  const profile = productProfile(deps.product);
-  // 没有控制通道的宿主：注完就退。常驻着反而会跟用户抢——用户在主题中心点了新主题，
-  // 页面里换好了，但没有回程通道告诉 controller，下一次健康巡检就把它按 state 里的旧主题改回去。
-  const oneShot = !profile.supportsControlChannel;
   const child = spawn(process.execPath, [
     fileURLToPath(import.meta.url),
     "controller",
     "--ephemeral",
     "--port",
     String(port),
-    ...(profile.id === DEFAULT_PRODUCT_ID ? [] : ["--app", profile.id]),
-    ...(oneShot ? ["--once"] : []),
   ], { detached: true, stdio: "ignore" });
   child.unref();
   await waitForAppliedSkin({ deps, port, themeId });
@@ -2600,12 +2538,8 @@ function defaults(overrides, {
   platform = process.platform,
   taskName,
   installAuthorization = null,
-  product = undefined,
 } = {}) {
-  const profile = productProfile(product);
-  const paths = overrides.paths ?? selectedPaths ?? resolveStudioPaths({ platform, product: profile.id });
-  // 注入层的产品在这里一次性绑定，各命令不用自己传，测试注入的 overrides 仍然优先
-  const boundToProduct = (fn) => (input) => fn({ ...input, product: profile.id });
+  const paths = overrides.paths ?? selectedPaths ?? resolveStudioPaths({ platform });
   const bundledThemesRoot = join(repositoryRoot, "themes");
   const roots = [bundledThemesRoot, paths.userThemesRoot];
   const queryWindowsRuntime = overrides.queryWindowsRuntime ?? ((input) =>
@@ -2626,20 +2560,17 @@ function defaults(overrides, {
     listThemes,
     resolveAndLoadTheme,
     createSingleImageTheme,
-    installPet,
-    product: profile.id,
-    applySkin: boundToProduct(applySkin),
-    removeSkin: boundToProduct(removeSkin),
-    skinStatus: boundToProduct(skinStatus),
-    deliverUpdateCheckResult: boundToProduct(deliverUpdateCheckResult),
-    deliverThemeSelectionResult: boundToProduct(deliverThemeSelectionResult),
+    applySkin,
+    removeSkin,
+    skinStatus,
+    deliverUpdateCheckResult,
+    deliverThemeSelectionResult,
     readCurrentPackageVersion,
     createCachedUpdateChecker,
     readState: () => readStudioState(paths.statePath),
     preflightLifecycle: (input) => productionPreflight({
       ...input,
       platform,
-      product: profile.id,
       dependencies: { queryWindowsRuntime },
     }),
     queryWindowsRuntime,
@@ -2758,16 +2689,6 @@ async function withStoppedController(controller, action) {
 
 export async function runCli(argv, overrides = {}) {
   const { args, command, positionals } = parseInvocation(argv);
-  const productId = productFrom(args.app);
-  const profile = productProfile(productId);
-  // 常驻的开关按钮由 renderer 回调控制服务器完成，而控制服务器的来源校验只认 app://-。
-  // WorkBuddy 的 renderer 是 file://，跨源请求带的是 Origin: null，放行它等于削弱 CSRF 防线，
-  // 所以这一版明确拒绝常驻，而不是悄悄降级。
-  // controller 不在拒绝之列：apply 的注入本身就是靠 ephemeral controller 干的，
-  // 它只是不起控制服务（见 products.mjs 的 supportsControlChannel）。
-  if (!profile.supportsControlChannel && command === "set-persistence") {
-    throw new Error(`${profile.label} 这一版只支持一次性皮肤（apply / enable-skin / restore），暂不支持常驻`);
-  }
   const selectedControllerPlatform = command === "controller"
     ? controllerPlatform(args.platform)
     : process.platform;
@@ -2798,7 +2719,6 @@ export async function runCli(argv, overrides = {}) {
       platform: selectedControllerPlatform,
       stateDirectory: args["state-directory"],
       taskName: selectedTaskName,
-      product: productId,
     })
     : testContext?.paths;
   const deps = defaults(overrides, {
@@ -2806,7 +2726,6 @@ export async function runCli(argv, overrides = {}) {
     platform: selectedControllerPlatform,
     taskName: selectedTaskName,
     installAuthorization,
-    product: productId,
   });
   if (command === "help") {
     return {
@@ -2832,7 +2751,6 @@ export async function runCli(argv, overrides = {}) {
         "controller",
         "status",
         "doctor",
-        "install-pet [--source PATH]",
       ],
     };
   }
@@ -2867,7 +2785,7 @@ export async function runCli(argv, overrides = {}) {
       deps,
       roots,
       command: "customize",
-      port: portFrom(args.port, profile.defaultCdpPort),
+      port: portFrom(args.port),
       preferStored: false,
       themeId: created.id,
     });
@@ -2879,7 +2797,7 @@ export async function runCli(argv, overrides = {}) {
       ? await deps.readState()
       : null;
     const themeId = args.theme ?? stored?.lastNonNativeThemeId ?? DEFAULT_THEME_ID;
-    const port = portFrom(args.port, profile.defaultCdpPort);
+    const port = portFrom(args.port);
     return applySelectedTheme({
       deps,
       roots,
@@ -2893,7 +2811,7 @@ export async function runCli(argv, overrides = {}) {
   if (command === "enable-skin") {
     const stored = args.theme === undefined ? await deps.readState() : null;
     const themeId = args.theme ?? stored?.lastNonNativeThemeId ?? DEFAULT_THEME_ID;
-    const port = portFrom(args.port, profile.defaultCdpPort);
+    const port = portFrom(args.port);
     return applySelectedTheme({
       deps,
       roots,
@@ -2908,7 +2826,7 @@ export async function runCli(argv, overrides = {}) {
     if (enabled && installAuthorization === null) {
       throw new Error("常驻只能在 Codex 顶部菜单的「皮肤常驻」开关中开启；此命令仅支持 false");
     }
-    const port = portFrom(args.port, profile.defaultCdpPort);
+    const port = portFrom(args.port);
     const state = await deps.readState();
     if (state === null) {
       if (enabled) throw new Error("状态文件不存在，请先运行 apply");
@@ -2934,7 +2852,7 @@ export async function runCli(argv, overrides = {}) {
     }));
   }
   if (command === "restore") {
-    const port = portFrom(args.port, profile.defaultCdpPort);
+    const port = portFrom(args.port);
     const { preflight, restartRequired } = await preflightWithNativeFallback(deps, {
       command,
       port,
@@ -2953,7 +2871,7 @@ export async function runCli(argv, overrides = {}) {
     return result;
   }
   if (command === "pause" || command === "resume") {
-    const port = portFrom(args.port, profile.defaultCdpPort);
+    const port = portFrom(args.port);
     const preflight = await deps.preflightLifecycle({ command, port, requirePort: true });
     const controller = await lifecycleController(deps, { port, preflight });
     const result = await withStoppedController(controller, () => controller[command]());
@@ -2963,7 +2881,7 @@ export async function runCli(argv, overrides = {}) {
     if (args.background && args.ephemeral) {
       throw new Error("controller cannot be both background and ephemeral");
     }
-    const port = portFrom(args.port, profile.defaultCdpPort);
+    const port = portFrom(args.port);
     const startupHandshake = null;
     const ephemeralLease = args.ephemeral
       ? await acquireEphemeralControllerLease(deps.paths, selectedControllerPlatform)
@@ -2999,15 +2917,10 @@ export async function runCli(argv, overrides = {}) {
       await ephemeralLease?.release();
     }
   }
-  if (command === "status") return deps.skinStatus({ port: portFrom(args.port, profile.defaultCdpPort) });
-  if (command === "install-pet") {
-    return deps.installPet({
-      sourceRoot: args.source ?? join(repositoryRoot, "custom-pet/miku-future"),
-      home: deps.home,
-    });
-  }
+  if (command === "status") return deps.skinStatus({ port: portFrom(args.port) });
+
   if (command === "doctor") {
-    const selectedPort = portFrom(args.port, profile.defaultCdpPort);
+    const selectedPort = portFrom(args.port);
     if (selectedControllerPlatform === "win32") {
       const snapshot = validateWindowsRuntimeSnapshot(
         await deps.queryWindowsRuntime({ port: selectedPort }),
@@ -3043,19 +2956,16 @@ export async function runCli(argv, overrides = {}) {
         diagnosis: classifyInjection(runtime),
       };
     }
-    const discovery = await (deps.discoverCodex ?? discoverCodex)({ product: productId });
+    const discovery = await (deps.discoverCodex ?? discoverCodex)();
     const runtime = await (deps.runtimeDiagnostics ?? runtimeDiagnostics)({
       appPath: discovery.app,
       port: selectedPort,
-      product: productId,
     });
     return {
       ...discovery,
-      product: productId,
-      productName: profile.appDisplayName,
       cdpPort: selectedPort,
       ...runtime,
-      diagnosis: classifyInjection(runtime, { product: productId }),
+      diagnosis: classifyInjection(runtime),
     };
   }
   throw new Error(`未知命令：${command}`);

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cp,
   lstat,
@@ -52,7 +53,7 @@ async function sourceFixture(t) {
     type: "module",
     bin: { "heige-codex-skin": "src/cli.mjs" },
   })}\n`);
-  for (const directory of ["src", "themes", "scripts", "custom-pet"]) {
+  for (const directory of ["src", "themes", "scripts"]) {
     await mkdir(join(sourceRoot, directory), { recursive: true });
     await writeFile(join(sourceRoot, directory, `${directory}.txt`), `${directory}\n`);
   }
@@ -69,6 +70,45 @@ async function sourceFixture(t) {
   return { root, sourceRoot, targetRoot };
 }
 
+async function rewriteOwnedMarker(root) {
+  const entries = [];
+  async function scan(relativePath = "") {
+    const directory = relativePath === "" ? root : join(root, relativePath);
+    const children = await readdir(directory, { withFileTypes: true });
+    children.sort((left, right) => left.name.localeCompare(right.name, "en"));
+    for (const child of children) {
+      const childRelative = relativePath === "" ? child.name : join(relativePath, child.name);
+      if (childRelative === INSTALL_MARKER_NAME) continue;
+      const childPath = join(root, childRelative);
+      const info = await lstat(childPath);
+      if (info.isDirectory()) {
+        entries.push({ path: childRelative, type: "directory", mode: 0o755 });
+        await scan(childRelative);
+        continue;
+      }
+      const bytes = await readFile(childPath);
+      entries.push({
+        path: childRelative,
+        type: "file",
+        mode: (info.mode & 0o111) === 0 ? 0o644 : 0o755,
+        size: bytes.byteLength,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      });
+    }
+  }
+  await scan();
+  entries.sort((left, right) => left.path.localeCompare(right.path, "en"));
+  const manifestSha256 = createHash("sha256")
+    .update(`${JSON.stringify(entries)}\n`)
+    .digest("hex");
+  await writeFile(join(root, INSTALL_MARKER_NAME), `${JSON.stringify({
+    schemaVersion: 1,
+    product: "heige-codex-skin-studio",
+    kind: "stable-tree",
+    manifestSha256,
+  })}\n`, { mode: 0o600 });
+}
+
 async function legacyFixture(t) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "heige-install-legacy-")));
   const home = join(root, "user-home");
@@ -81,7 +121,7 @@ async function legacyFixture(t) {
     type: "module",
     bin: { "heige-codex-skin": "src/cli.mjs" },
   })}\n`);
-  for (const directory of ["src", "themes", "scripts", "custom-pet"]) {
+  for (const directory of ["src", "themes", "scripts"]) {
     await mkdir(join(sourceRoot, directory), { recursive: true });
     await writeFile(join(sourceRoot, directory, `${directory}.txt`), `${directory}-v2\n`);
   }
@@ -99,12 +139,16 @@ async function legacyFixture(t) {
     { mode: 0o755 },
   );
   await mkdir(targetRoot, { recursive: true });
-  for (const entry of ["package.json", "src", "themes", "scripts", "custom-pet"]) {
+  for (const entry of ["package.json", "src", "themes", "scripts"]) {
     await cp(join(sourceRoot, entry), join(targetRoot, entry), {
       recursive: entry !== "package.json",
       preserveTimestamps: true,
     });
   }
+  await mkdir(join(targetRoot, "custom-pet"), { mode: 0o755 });
+  await writeFile(join(targetRoot, "custom-pet", "legacy-pet.txt"), "legacy bundled pet\n", {
+    mode: 0o644,
+  });
   await writeFile(
     join(targetRoot, "INSTALLED_COMMIT"),
     "79b03dccf246134ff3b28e9d9afc7751fee8812b\n",
@@ -224,7 +268,7 @@ test("refuses a foreign target without deleting its sentinel", async (t) => {
 
 test("rejects an oversized source file before reading it into memory", async (t) => {
   const { sourceRoot, targetRoot } = await sourceFixture(t);
-  const oversized = join(sourceRoot, "custom-pet", "oversized.bin");
+  const oversized = join(sourceRoot, "themes", "oversized.bin");
   await writeFile(oversized, "");
   await truncate(oversized, MAX_INSTALL_SOURCE_FILE_BYTES + 1);
 
@@ -367,6 +411,29 @@ test("repeated installation accepts only the exact owned tree", async (t) => {
   assert.equal(second.unchanged, true);
   assert.equal(second.manifestSha256, first.manifestSha256);
   assert.equal(await readFile(join(targetRoot, "scripts", "scripts.txt"), "utf8"), "scripts\n");
+});
+
+test("upgrades an owned tree with the retired bundled Pet without uninstalling the user's Pet", async (t) => {
+  const { root, sourceRoot, targetRoot } = await sourceFixture(t);
+  await installTree({ sourceRoot, targetRoot });
+  await mkdir(join(targetRoot, "custom-pet"), { mode: 0o755 });
+  await writeFile(join(targetRoot, "custom-pet", "legacy-pet.txt"), "legacy bundled pet\n", {
+    mode: 0o644,
+  });
+  await rewriteOwnedMarker(targetRoot);
+
+  const installedPetRoot = join(root, "home", ".codex", "pets", "miku-future");
+  await mkdir(installedPetRoot, { recursive: true });
+  const installedPetManifest = join(installedPetRoot, "pet.json");
+  await writeFile(installedPetManifest, "{\"id\":\"miku-future\"}\n");
+  await writeFile(join(sourceRoot, "src", "src.txt"), "src-v2\n");
+
+  const result = await installTree({ sourceRoot, targetRoot });
+
+  assert.equal(result.installed, true);
+  assert.equal(await readFile(join(targetRoot, "src", "src.txt"), "utf8"), "src-v2\n");
+  await assert.rejects(lstat(join(targetRoot, "custom-pet")), /ENOENT/);
+  assert.equal(await readFile(installedPetManifest, "utf8"), "{\"id\":\"miku-future\"}\n");
 });
 
 test("adopts only the strict current-user legacy tree and replaces it with a marked tree", async (t) => {
